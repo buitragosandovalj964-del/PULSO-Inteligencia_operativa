@@ -1,7 +1,7 @@
 # PULSO · Entorno de desarrollo con Docker Compose
 #
 #   docker compose up -d db          -> solo la base de datos (para desarrollar con el backend en tu IDE)
-#   docker compose up -d --build     -> toda la aplicación (db + backend [+ frontend cuando exista])
+#   docker compose up -d --build     -> toda la aplicación en http://localhost:8080 (web + API + db)
 #
 # Los valores por defecto sirven para desarrollo local. Para otros entornos copia .env.example a .env.
 
@@ -24,7 +24,9 @@ services:
       retries: 10
 
   backend:
-    build: ./backend
+    build:
+      context: .
+      dockerfile: Dockerfile
     container_name: pulso-backend
     depends_on:
       db:
