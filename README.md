@@ -86,11 +86,14 @@ npm run dev
 ```
 Abre http://localhost:5173 y entra con una cuenta demo.
 
-### Todo con Docker (base de datos + backend)
-> ⚠️ Aún no verificado de punta a punta; la forma probada es la de los pasos 1–3.
+### Todo con Docker (web + API + base de datos)
 ```bash
 docker compose up -d --build
 ```
+Abre http://localhost:8080 — una sola imagen sirve el frontend y la API. *(Verificado.)*
+
+### Despliegue público gratuito
+Guía paso a paso (Render + Neon) en [docs/DESPLIEGUE.md](docs/DESPLIEGUE.md), con las limitaciones de los planes gratuitos.
 
 ### Cuentas de demostración
 
@@ -175,7 +178,7 @@ Ver [.env.example](.env.example). Las principales: `DB_URL`, `DB_USER`, `DB_PASS
 ## Roadmap
 
 - [ ] Automatizaciones con n8n (alerta de stock bajo, reporte diario/semanal por correo)
-- [ ] Despliegue público (frontend + backend + PostgreSQL gestionado)
+- [ ] Publicar la demo pública (todo preparado: ver [docs/DESPLIEGUE.md](docs/DESPLIEGUE.md))
 - [ ] Recuperación de contraseña por correo
 - [ ] PULSO AI con LLM (manteniendo herramientas controladas)
 - [ ] Apertura y cierre de caja

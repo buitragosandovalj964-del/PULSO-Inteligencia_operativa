@@ -135,10 +135,12 @@ Base: `/api/v1`. Documentación interactiva completa en `/swagger-ui.html`. Erro
 ├── frontend/                 React + Vite
 │   └── src/ (paginas · componentes/ui · servicios · hooks · contexto · utilidades)
 ├── docs/                     Esta documentación
-├── docker-compose.yml        PostgreSQL (+ backend)
+├── Dockerfile                Imagen única (frontend + backend)
+├── docker-compose.yml        Base de datos + aplicación
+├── render.yaml               Blueprint de despliegue (Render)
 └── .env.example              Variables de entorno (plantilla)
 ```
 
-## 7. Despliegue (pendiente)
+## 7. Despliegue
 
-Plan: frontend estático + backend en contenedor + PostgreSQL gestionado, con `PULSO_COOKIE_SECURE=true`, un `PULSO_JWT_SECRET` propio y `PULSO_DEMO_DATA` solo en la instancia de demostración. Antes de elegir proveedor se debe verificar qué planes gratuitos siguen vigentes y sus límites (por ejemplo, el arranque en frío del backend).
+En producción, el backend sirve también el frontend compilado (`classpath:/static`), por lo que web y API comparten **un solo origen** (sin CORS, y con la cookie `SameSite=Strict` funcionando). Una única imagen Docker (build de 3 etapas) contiene todo. Guía completa: [DESPLIEGUE.md](DESPLIEGUE.md).
