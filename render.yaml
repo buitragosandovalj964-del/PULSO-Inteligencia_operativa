@@ -24,5 +24,9 @@ services:
         value: "true"
       - key: PULSO_DEMO_DATA
         value: "true"        # solo para la demo pública: datos ficticios
+      - key: PULSO_DEMO_DAYS
+        value: "14"          # poca historia: el plan gratuito tiene muy poca CPU
+      - key: PULSO_DEMO_START_DELAY
+        value: "90"          # espera 90 s tras arrancar, para que Render marque el servicio como Live antes de cargar
       - key: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
         value: "5"           # pocas conexiones: el plan gratuito de Neon tiene límites

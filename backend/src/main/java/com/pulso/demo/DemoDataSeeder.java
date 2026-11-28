@@ -67,7 +67,6 @@ public class DemoDataSeeder implements ApplicationRunner {
     static final String CORREO_GERENTE = "gerente@pulso.demo";
     static final String CORREO_CAJERO = "cajero@pulso.demo";
     static final String CONTRASENA_DEMO = "Demo1234";
-    private static final int DIAS_DE_HISTORIA = 60;
 
     private record ProductoDemo(String sku, String nombre, String categoria, int costo, int precio, int iva, int minimo) {
     }
@@ -84,11 +83,14 @@ public class DemoDataSeeder implements ApplicationRunner {
     private final ExpenseService gastos;
     private final JdbcClient jdbc;
     private final AppProperties.Negocio configuracionNegocio;
+    private final AppProperties.DemoData configuracionDemo;
+    private final int dias;
 
     public DemoDataSeeder(BusinessRepository negocios, UserRepository usuarios, PasswordEncoder codificador,
                           CategoryService categorias, ProductService productos, InventoryService inventario,
                           SaleService ventas, CustomerService clientes, SupplierService proveedores,
-                          ExpenseService gastos, JdbcClient jdbc, AppProperties.Negocio configuracionNegocio) {
+                          ExpenseService gastos, JdbcClient jdbc, AppProperties.Negocio configuracionNegocio,
+                          AppProperties.DemoData configuracionDemo) {
         this.negocios = negocios;
         this.usuarios = usuarios;
         this.codificador = codificador;
@@ -101,13 +103,45 @@ public class DemoDataSeeder implements ApplicationRunner {
         this.gastos = gastos;
         this.jdbc = jdbc;
         this.configuracionNegocio = configuracionNegocio;
+        this.configuracionDemo = configuracionDemo;
+        this.dias = Math.max(configuracionDemo.days(), 7);
     }
 
+    /**
+     * La carga corre en un hilo aparte y de baja prioridad: así la aplicación termina de arrancar y responde a los
+     * chequeos de salud de la plataforma (en planes gratuitos con poca CPU, cargar cientos de ventas dejaba la app
+     * sin responder y el despliegue fallaba por tiempo de espera).
+     */
     @Override
     public void run(ApplicationArguments argumentos) {
+        Thread hilo = new Thread(this::cargarEnSegundoPlano, "carga-datos-demo");
+        hilo.setDaemon(true);
+        hilo.setPriority(Thread.MIN_PRIORITY);
+        hilo.start();
+    }
+
+    private void cargarEnSegundoPlano() {
+        try {
+            if (configuracionDemo.startDelaySeconds() > 0) {
+                Thread.sleep(configuracionDemo.startDelaySeconds() * 1000L);
+            }
+            cargar();
+        } catch (InterruptedException interrupcion) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException error) {
+            registro.error("No se pudieron cargar los datos de demostración", error);
+        }
+    }
+
+    private void cargar() {
         if (usuarios.existsByEmailIgnoreCase(CORREO_ADMIN)) {
-            registro.info("Datos de demostración ya cargados; no se repite.");
-            return;
+            if (cargaCompleta()) {
+                registro.info("Datos de demostración ya cargados; no se repite.");
+                return;
+            }
+            // Una carga anterior se interrumpió (ej: la plataforma apagó la app a mitad): se rehace desde cero.
+            registro.warn("Datos de demostración incompletos; se reconstruyen.");
+            borrarNegocioDemo();
         }
         registro.warn("Cargando datos de DEMOSTRACIÓN (ficticios)...");
         Random azar = new Random(42); // semilla fija: la demo siempre se ve igual
@@ -128,7 +162,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         List<SupplierResponse> listaProveedores = crearProveedores(businessId);
         List<CustomerResponse> listaClientes = crearClientes(businessId);
 
-        Instant inicio = LocalDate.now(zona).minusDays(DIAS_DE_HISTORIA).atStartOfDay(zona).toInstant();
+        Instant inicio = LocalDate.now(zona).minusDays(dias).atStartOfDay(zona).toInstant();
         jdbc.sql("UPDATE inventory_movement SET created_at = :inicio WHERE business_id = :negocio")
                 .param("inicio", java.sql.Timestamp.from(inicio)).param("negocio", businessId).update();
 
@@ -140,6 +174,34 @@ public class DemoDataSeeder implements ApplicationRunner {
 
         registro.warn("Datos de demostración listos. Usuarios: {} / {} / {} (contraseña: {})",
                 CORREO_ADMIN, CORREO_GERENTE, CORREO_CAJERO, CONTRASENA_DEMO);
+    }
+
+    /** Los gastos son el ÚLTIMO paso de la carga: si existen, la carga terminó. */
+    private boolean cargaCompleta() {
+        Long gastosDemo = jdbc.sql("SELECT count(*) FROM expense e JOIN app_user u ON u.business_id = e.business_id "
+                        + "WHERE lower(u.email) = :correo AND e.description LIKE '%(demo)%'")
+                .param("correo", CORREO_ADMIN).query(Long.class).single();
+        return gastosDemo > 0;
+    }
+
+    /** Borra TODO lo del negocio demo (en orden de dependencias). Solo afecta al negocio de demostración. */
+    private void borrarNegocioDemo() {
+        Long negocioId = jdbc.sql("SELECT business_id FROM app_user WHERE lower(email) = :correo")
+                .param("correo", CORREO_ADMIN).query(Long.class).single();
+        List<String> sentencias = List.of(
+                "DELETE FROM audit_log WHERE business_id = :n",
+                "DELETE FROM inventory_movement WHERE business_id = :n",
+                "DELETE FROM sale_item WHERE sale_id IN (SELECT id FROM sale WHERE business_id = :n)",
+                "DELETE FROM sale WHERE business_id = :n",
+                "DELETE FROM expense WHERE business_id = :n",
+                "DELETE FROM customer WHERE business_id = :n",
+                "DELETE FROM supplier WHERE business_id = :n",
+                "DELETE FROM product WHERE business_id = :n",
+                "DELETE FROM category WHERE business_id = :n",
+                "DELETE FROM refresh_token WHERE user_id IN (SELECT id FROM app_user WHERE business_id = :n)",
+                "DELETE FROM app_user WHERE business_id = :n",
+                "DELETE FROM business WHERE id = :n");
+        sentencias.forEach(sql -> jdbc.sql(sql).param("n", negocioId).update());
     }
 
     private AuthenticatedUser crearUsuario(Long businessId, String nombre, String correo, Role rol) {
@@ -235,10 +297,10 @@ public class DemoDataSeeder implements ApplicationRunner {
         PaymentMethod[] metodos = {PaymentMethod.CASH, PaymentMethod.CASH, PaymentMethod.CASH, PaymentMethod.TRANSFER,
                 PaymentMethod.TRANSFER, PaymentMethod.CARD, PaymentMethod.OTHER};
 
-        for (int atras = DIAS_DE_HISTORIA - 1; atras >= 0; atras--) {
+        for (int atras = dias - 1; atras >= 0; atras--) {
             LocalDate dia = hoy.minusDays(atras);
             boolean finDeSemana = dia.getDayOfWeek().getValue() >= 5;
-            int cantidadVentas = (finDeSemana ? 14 : 8) + azar.nextInt(7) + (DIAS_DE_HISTORIA - atras) / 12;
+            int cantidadVentas = (finDeSemana ? 14 : 8) + azar.nextInt(7) + (dias - atras) / 12;
 
             ZonedDateTime comienzoDia = dia.atStartOfDay(zona);
             long segundosDisponibles = atras == 0
@@ -269,7 +331,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 moverFechaDeVenta(venta.id(), momento);
             }
         }
-        registro.info("Ventas de demostración creadas para {} días", DIAS_DE_HISTORIA);
+        registro.info("Ventas de demostración creadas para {} días", dias);
     }
 
     private void simularReabastecimientos(Random azar, ZoneId zona, AuthenticatedUser gerente,
